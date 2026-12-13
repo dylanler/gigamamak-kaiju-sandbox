@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#110d29" />
+    <link rel="icon" href="/durian.svg" />
+    <title>GIGAMAMAK: Durian Kaiju Sandbox</title>
+  </head>
+  <body>
+    <main>
+      <canvas
+        id="playfield"
+        aria-label="Destructible Bukit Bintang. Move with WASD. Aim and click to launch a durian bomb. Press escape for controls."
+      ></canvas>
+      <header>
+        <div class="logo">
+          <h1 data-copy="GIGAMAMAK">GIGA<span>MAMAK</span></h1>
+          <div>DURIAN KAIJU SANDBOX</div>
+        </div>
+        <section class="stats frame">
+          <div class="meter">
+            <div class="line"><label>DESTRUCTION</label><strong id="percent">0%</strong></div>
+            <div class="track"><div id="fill"></div></div>
+          </div>
+          <div class="damage">
+            <label>DAMAGE</label>
+            <div><small>RM</small> <strong id="money">0</strong></div>
+          </div>
+          <div class="combo">
+            <label>COMBO</label>
+            <div id="combo">x1.0</div>
+          </div>
+        </section>
+        <nav>
+          <button id="rebuild" title="Rebuild City (R)" aria-label="Rebuild City">
+            <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 3v7h7" /></svg><span>REBUILD CITY</span
+            ><kbd>R</kbd>
+          </button>
+          <button id="audio" class="square frame" aria-label="Mute sound" title="Mute sound (M)">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor" />
+              <path class="on" d="M16 9q3 3 0 6m3-9q6 6 0 12" />
+              <path class="off" d="m16 10 5 5m0-5-5 5" />
+            </svg>
+          </button>
+          <button id="pause" class="square frame" aria-label="Pause" title="Pause & controls (Esc)">
+            <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4.5" stroke-linecap="butt" /></svg>
+          </button>
+        </nav>
+      </header>
+      <div id="impact"></div>
+      <div id="notice" role="status"></div>
+      <footer>
+        <div id="move">
+          <div class="keys"><kbd id="w">W</kbd><kbd id="a">A</kbd><kbd id="s">S</kbd><kbd id="d">D</kbd></div>
+          MOVE
+        </div>
+        <div class="abilities">
+          <button
+            class="ability frame"
+            id="bomb"
+            title="Musang King Durian Bomb · Left click to launch"
+            aria-label="Launch Durian Bomb"
+          >
+            <div class="cool"></div>
+            <img src="/durian.svg" alt="" />
+            <div class="detail">
+              <b>Durian Bomb</b>
+              <div><i class="mouse"></i> LEFT CLICK</div>
+            </div>
+          </button>
+          <button
+            class="ability frame"
+            id="stomp"
+            title="Teh Tarik Tsunami Stomp · Space or right click"
+            aria-label="Teh Tarik Stomp"
+          >
+            <div class="cool"></div>
+            <img src="/teh.svg" alt="" />
+            <div class="detail">
+              <b>Teh Tarik Stomp</b>
+              <div><kbd>SPACE</kbd> <em>/</em> <i class="mouse right"></i> RMB</div>
+            </div>
+          </button>
+          <button
+            class="ability frame"
+            id="beam"
+            title="Laser Roti Canai Beam · Q or E to sweep"
+            aria-label="Fire Roti Canai Beam"
+          >
+            <div class="cool"></div>
+            <img src="/roti.svg" alt="" />
+            <div class="detail">
+              <b>Roti Canai Beam</b>
+              <div><kbd>Q</kbd> <em>/</em> <kbd>E</kbd></div>
+            </div>
+          </button>
+        </div>
+        <div class="location">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 22C10 19 4 14 4 9a8 8 0 1 1 16 0c0 5-6 10-8 13Z" />
+            <circle cx="12" cy="9" r="2.8" />
+          </svg>
+          <div>BUKIT BINTANG<label>KUALA LUMPUR</label></div>
+        </div>
+      </footer>
+      <div id="stick"><div></div></div>
+      <dialog aria-label="Game paused">
+        <div class="pause-body">
+          <label>GIGAMAMAK &nbsp; // &nbsp; MECHA-TAPIR</label>
+          <h2>GAME PAUSED</h2>
+          <p>Flatten Bukit Bintang. Chain hits to boost your combo and ring up the damage!</p>
+          <div class="instructions">
+            <div>Stomp & charge <span>WASD / Drag</span></div>
+            <div>Musang King Durian Bomb <span>Click / Tap</span></div>
+            <div>Teh Tarik Tsunami Stomp <span>Space / RMB</span></div>
+            <div>Laser Roti Canai Beam <span>Q / E</span></div>
+            <div>Rebuild City <span>R</span></div>
+          </div>
+          <button id="resume">RESUME GAME</button>
+        </div>
+      </dialog>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
