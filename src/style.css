@@ -394,7 +394,20 @@ kbd {
     display: flex;
   }
 }
+@media (pointer: coarse) {
+  #rebuild kbd, #bomb .detail > div, #stomp .detail > div, #move {
+    display: none;
+  }
+}
 @media (pointer: coarse) and (min-width: 591px) {
+  #bomb .detail::after, #stomp .detail::after {
+    display: block;
+    margin-top: .35rem;
+    color: var(--yellow);
+    font: 800 1rem 'Barlow Condensed';
+    content: 'TAP TARGET';
+  }
+  #stomp .detail::after { content: 'TAP TO STOMP'; color: var(--pink); }
   #beam img {
     width: 4.3rem;
     bottom: 1.8rem;

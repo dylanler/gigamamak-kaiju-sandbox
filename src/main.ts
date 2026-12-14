@@ -85,6 +85,8 @@ function hud() {
   el('combo').textContent = 'x' + combo.multiplier.toFixed(1)
   el('combo').classList.toggle('hot', combo.multiplier >= 3)
 }
+const touchControls = matchMedia('(pointer: coarse)')
+let learnedDrag = false
 function heatHud() {
   const bar = el('heat')
   bar.classList.toggle('charged', sambal.charged)
@@ -93,8 +95,10 @@ function heatHud() {
   el('stomp').setAttribute('aria-label', name)
   el('stompName').textContent = name
   let tip = 'HIT 3 CHILLIES FOR TEH BANJIR'
+  if (touchControls.matches && !learnedDrag) tip = 'DRAG TO MOVE · TAP A TARGET TO BOMB'
   if (sambal.lit) tip = `SAMBAL  ${sambal.heat}/${routesPerCharge}  •  CHARGE STOMP`
   if (sambal.charged) tip = 'TEH BANJIR READY  •  STOMP!'
+  if (drag?.moved && !sambal.charged) tip = 'TAP WITH A SECOND FINGER TO BOMB'
   el('heatText').textContent = tip
   bar.hidden = !sambal.charged && sambal.lit === sambal.relays.length
   bar.querySelectorAll('i').forEach((pip, i) => pip.classList.toggle('lit', i < sambal.heat))
@@ -348,6 +352,7 @@ function release() {
   analog.set(0, 0)
   stick.style.display = 'none'
   drag = null
+  heatHud()
 }
 function pause() {
   if (!ready) return
@@ -449,7 +454,10 @@ canvas.addEventListener('pointermove', (e) => {
   if (!drag || drag.id !== e.pointerId) return
   const d = new T.Vector2(e.clientX - drag.x, e.clientY - drag.y)
   if (!drag.moved && d.length() < 9) return
-  drag.moved = true
+  if (!drag.moved) {
+    drag.moved = learnedDrag = true
+    heatHud()
+  }
   stick.style.cssText = 'display:block;left:' + drag.x + 'px;top:' + drag.y + 'px'
   analog.copy(d).multiplyScalar(0.024).clampLength(0, 1)
   knob.style.transform = 'translate(' + analog.x * 36 + 'px,' + analog.y * 36 + 'px)'
