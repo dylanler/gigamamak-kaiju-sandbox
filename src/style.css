@@ -33,6 +33,9 @@ canvas {
   cursor: crosshair;
   outline: none;
 }
+#stickers {
+  pointer-events: none;
+}
 header,
 footer {
   position: absolute;
@@ -192,6 +195,19 @@ label {
 .combo {
   text-align: center;
 }
+#fuse {
+  position: absolute;
+  bottom: -0.34rem;
+  width: 100%;
+  height: 0.17rem;
+  background: var(--cyan);
+  box-shadow: 0 0 0.5rem #12deff99;
+  transform-origin: left;
+  transform: scaleX(0);
+}
+#combo.hot + #fuse {
+  background: var(--pink);
+}
 #combo {
   color: var(--cyan);
   transform: skew(-8deg);
@@ -294,6 +310,47 @@ kbd {
 }
 #stomp {
   --accent: var(--pink);
+}
+#stomp.charged {
+  --accent: #fff677;
+  --panel: linear-gradient(105deg, #ffb400, #eb325a 48%, #95124e);
+  filter: drop-shadow(0 0 0.65rem #ff953bd6);
+  text-shadow: 0 0.12em var(--ink);
+}
+#heat:not([hidden]) {
+  position: absolute;
+  left: 50%;
+  bottom: calc(4vh + 5.92rem);
+  transform: translateX(-50%) skewX(-9deg);
+  display: flex;
+  align-items: center;
+  gap: 0.68em;
+  background: #0b0824f0;
+  box-shadow: 0 0.18em 0 var(--ink);
+  border-bottom: 0.16em solid var(--pink);
+  padding: 0.37em 0.87em;
+  pointer-events: none;
+  white-space: nowrap;
+  font: 800 italic clamp(11px, 1.02rem, 19px)/1 'Barlow Condensed';
+  letter-spacing: 0.04em;
+}
+#heat.charged:not([hidden]) {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+#heat i {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.66em;
+  background: #595774;
+  margin: 0 0.07em;
+}
+#heat i.lit {
+  background: var(--pink);
+  box-shadow: 0 0 0.6em #ff2747;
+}
+#heat.charged i {
+  background: var(--yellow);
 }
 #beam {
   --accent: var(--cyan);
@@ -591,6 +648,9 @@ p {
   footer {
     bottom: calc(3.5vh + env(safe-area-inset-bottom));
   }
+  #heat:not([hidden]) {
+    bottom: calc(3.5vh + 8.1rem + env(safe-area-inset-bottom));
+  }
 }
 @media (max-height: 560px) and (min-aspect-ratio: 6/5) {
   :root {
@@ -598,5 +658,11 @@ p {
   }
   .stats {
     top: 0;
+  }
+  .pause-body {
+    padding: 1rem;
+  }
+  .instructions div {
+    padding: 0.45rem 0;
   }
 }

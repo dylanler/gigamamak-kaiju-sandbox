@@ -16,6 +16,7 @@
         id="playfield"
         aria-label="Destructible Bukit Bintang. Move with WASD. Aim and click to launch a durian bomb. Press escape for controls."
       ></canvas>
+      <canvas id="stickers" aria-hidden="true"></canvas>
       <header>
         <div class="logo">
           <h1 data-copy="GIGAMAMAK">GIGA<span>MAMAK</span></h1>
@@ -33,6 +34,7 @@
           <div class="combo">
             <label>COMBO</label>
             <div id="combo">x1.0</div>
+            <div id="fuse"></div>
           </div>
         </section>
         <nav>
@@ -54,6 +56,10 @@
       </header>
       <div id="impact"></div>
       <div id="notice" role="status"></div>
+      <div id="heat" aria-live="polite">
+        <div aria-hidden="true"><i></i><i></i><i></i></div>
+        <span id="heatText"></span>
+      </div>
       <footer>
         <div id="move">
           <div class="keys"><kbd id="w">W</kbd><kbd id="a">A</kbd><kbd id="s">S</kbd><kbd id="d">D</kbd></div>
@@ -82,7 +88,7 @@
             <div class="cool"></div>
             <img src="/teh.svg" alt="" />
             <div class="detail">
-              <b>Teh Tarik Stomp</b>
+              <b id="stompName">Teh Tarik Stomp</b>
               <div><kbd>SPACE</kbd> <em>/</em> <i class="mouse right"></i> RMB</div>
             </div>
           </button>
@@ -113,12 +119,13 @@
         <div class="pause-body">
           <label>GIGAMAMAK &nbsp; // &nbsp; MECHA-TAPIR</label>
           <h2>GAME PAUSED</h2>
-          <p>Flatten Bukit Bintang. Chain hits to boost your combo and ring up the damage!</p>
+          <p>Hit a chilli to send sambal bouncing through the city. Light three to refill Stomp and unleash Teh Banjir!</p>
           <div class="instructions">
             <div>Stomp & charge <span>WASD / Drag</span></div>
             <div>Musang King Durian Bomb <span>Click / Tap</span></div>
             <div>Teh Tarik Tsunami Stomp <span>Space / RMB</span></div>
             <div>Laser Roti Canai Beam <span>Q / E</span></div>
+            <div>Keep combo alive <span>Hit every 3s</span></div>
             <div>Rebuild City <span>R</span></div>
           </div>
           <button id="resume">RESUME GAME</button>

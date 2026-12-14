@@ -1,9 +1,76 @@
-let ctx: AudioContext, mix: GainNode, noise: AudioBuffer
+let ctx: AudioContext, mix: GainNode, effects: GainNode, noise: AudioBuffer
 export let muted = false
-export function audioStart() {
+let paused = false
+let playing = false
+let rewarded = false
+let score: AudioBufferSourceNode | undefined
+let voice: AudioBufferSourceNode | undefined
+let generation = 0
+let speech = Promise.resolve()
+type Track = 'score' | 'intro' | 'payoff'
+const buffers = new Map<Track, Promise<AudioBuffer | undefined>>()
+
+function load(track: Track) {
+  const cached = buffers.get(track)
+  if (cached) return cached
+  const pending = fetch('/' + track + '.mp3')
+    .then(async response => response.ok ? ctx.decodeAudioData(await response.arrayBuffer()) : undefined)
+    .catch(() => undefined)
+    .then(buffer => {
+      if (!buffer) buffers.delete(track)
+      return buffer
+    })
+  buffers.set(track, pending)
+  return pending
+}
+
+function source(buffer: AudioBuffer, level: number) {
+  const node = ctx.createBufferSource()
+  const volume = ctx.createGain()
+  node.buffer = buffer
+  volume.gain.value = level
+  node.connect(volume)
+  volume.connect(mix)
+  return node
+}
+
+async function startLoop() {
+  const round = generation
+  const buffer = await load('score')
+  if (!buffer || round !== generation || score || muted) return
+  score = source(buffer, 0.27)
+  score.loop = true
+  score.start()
+}
+
+// Serialise speech on audio time. Suspending the context also freezes any
+// queued line, and a rebuild invalidates pending fetches from the last round.
+function speak(track: 'intro' | 'payoff') {
+  const round = generation
+  const pending = load(track)
+  speech = speech.then(async () => {
+    const buffer = await pending
+    if (!buffer || round !== generation || muted) return
+    const line = source(buffer, 1.35)
+    voice = line
+    effects.gain.setTargetAtTime(0.47, ctx.currentTime, 0.025)
+    await new Promise<void>(resolve => {
+      line.onended = () => resolve()
+      line.start()
+    })
+    if (voice === line) {
+      voice = undefined
+      effects.gain.setTargetAtTime(1, ctx.currentTime, 0.12)
+    }
+  })
+}
+
+function unlock() {
   if (!ctx) {
     ctx = new AudioContext()
     mix = ctx.createGain()
+    effects = ctx.createGain()
+    effects.connect(mix)
     const limit = ctx.createDynamicsCompressor()
     mix.connect(limit)
     limit.connect(ctx.destination)
@@ -12,18 +79,64 @@ export function audioStart() {
     const a = noise.getChannelData(0)
     for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1
   }
-  if (ctx.state === 'suspended') void ctx.resume()
+  if (!paused && ctx.state !== 'running') void ctx.resume().catch(() => {})
 }
+
+export function audioStart() {
+  unlock()
+  if (playing || paused) return
+  playing = true
+  if (!muted) {
+    void startLoop()
+    speak('intro')
+  }
+}
+
+export function payoff() {
+  if (!playing || rewarded) return
+  rewarded = true
+  if (!muted) speak('payoff')
+}
+
+function cancelLines() {
+  generation++
+  voice?.stop()
+  voice = undefined
+  speech = Promise.resolve()
+  effects.gain.cancelScheduledValues(ctx.currentTime)
+  effects.gain.value = 1
+}
+
+export function restartAudio() {
+  unlock()
+  cancelLines()
+  score?.stop()
+  score = undefined
+  playing = rewarded = false
+  lastCrash = 0
+  effects.disconnect()
+  effects = ctx.createGain()
+  effects.connect(mix)
+}
+
+export function setPaused(value: boolean) {
+  paused = value
+  if (ctx) void (paused ? ctx.suspend() : ctx.resume()).catch(() => {})
+}
+
 export function mute() {
   muted = !muted
-  if (ctx) mix.gain.setTargetAtTime(muted ? 0 : 0.57, ctx.currentTime, 0.02)
+  unlock()
+  if (muted) cancelLines()
+  else if (playing && !score) void startLoop()
+  mix.gain.setTargetAtTime(muted ? 0 : 0.57, ctx.currentTime, 0.01)
 }
 function envelope(level: number, start: number, length: number) {
   const gain = ctx.createGain()
   gain.gain.setValueAtTime(0, start)
   gain.gain.linearRampToValueAtTime(level, start + 0.008)
   gain.gain.exponentialRampToValueAtTime(0.0001, start + length)
-  gain.connect(mix)
+  gain.connect(effects)
   return gain
 }
 function tone(hz: number, end: number, len: number, level: number, type: OscillatorType = 'sine', delay = 0) {
@@ -51,11 +164,41 @@ function crack(hz: number, len: number, level: number, delay = 0) {
 }
 let lastCrash = 0
 export function sfx(
-  sound: 'step' | 'stomp' | 'launch' | 'bomb' | 'laser' | 'collapse' | 'combo' | 'rebuild',
+  sound: 'step' | 'stomp' | 'launch' | 'bomb' | 'laser' | 'collapse' | 'combo' | 'rebuild'
+    | 'sizzle' | 'hop' | 'ready' | 'banjir',
   pitch = 0,
 ) {
   if (!ctx || muted) return
   switch (sound) {
+    case 'sizzle':
+      crack(7400, 0.44, 0.7)
+      tone(630, 1330, 0.14, 0.36, 'triangle')
+      tone(1190, 1980, 0.12, 0.2, 'sine', 0.082)
+      break
+    case 'hop': {
+      // Springy wok strike, then a deeper splash on the last bounce.
+      const note = pitch ? 880 : 587
+      tone(note * 0.67, note, 0.1, 0.41, 'triangle')
+      tone(note * 2.42, note * 2, 0.21, 0.15, 'sine', 0.02)
+      crack(4300, 0.27, 0.56)
+      tone(168, pitch ? 32 : 61, 0.49, 0.95, 'sine', 0.042)
+      break
+    }
+    case 'ready':
+      for (let j = 0; j < 3; j++) {
+        const bell = [659, 880, 1318][j]
+        tone(bell, bell, 0.54, 0.42, 'sine', 0.075 * j)
+        tone(bell * 2.76, bell * 2.76, 0.18, 0.08, 'sine', 0.075 * j)
+      }
+      break
+    case 'banjir':
+      for (let j = 0; j < 9; j++) {
+        const f = 260 + j * 58
+        tone(f, f * 1.8, 0.13, 0.36, 'sine', 0.08 + j * 0.057)
+      }
+      crack(5100, 1.1, 1.25, 0.19)
+      tone(115, 29, 1.48, 1.1, 'triangle', 0.25)
+      break
     case 'step':
       tone(110, 30, 0.32, 0.9)
       crack(660, 0.21, 0.72)

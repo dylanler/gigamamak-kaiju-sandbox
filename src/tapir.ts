@@ -288,6 +288,7 @@ createHero()
 export const muzzle = new T.Vector3()
 let phase = 0
 export function animateHero(time: number, dt: number, speed: number, stomping: number, fire: number) {
+  if (time === 0) phase = 0
   const old = phase
   phase += dt * speed * 9
   const step = Math.sin(phase) * speed

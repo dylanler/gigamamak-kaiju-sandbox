@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { scene } from './render'
 import { Block, pick, pi, v3 } from './blocks'
 import { soft } from './lighting'
+import { banjirRadius } from './sambal'
 
 const rand = Math.random
 const dummy = new T.Object3D(),
@@ -149,6 +150,7 @@ export function resetFX() {
   particles.length = 0
   rubble.count = 0
   splash.visible = false
+  warning.visible = false
   flash.intensity = 0
   for (const ring of rings) ring.life = 0
   tickFX(0)
@@ -244,6 +246,22 @@ export function scatter(b: Block) {
   rubble.instanceColor!.needsUpdate = true
 }
 
+// Show the eventual footprint during the jump, while it can still be steered.
+const warning = new T.Mesh(
+  new T.RingGeometry(0.977, 1, 96),
+  new T.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending }),
+)
+warning.rotation.x = -pi / 2
+warning.visible = false
+scene.add(warning)
+export function warningRing(at: T.Vector3, radius: number, remaining: number) {
+  warning.visible = remaining > 0
+  warning.position.set(at.x, 0.3, at.z)
+  warning.scale.setScalar(radius)
+  warning.material.color.setHex(radius === banjirRadius ? 0xffd023 : 0xff2360).multiplyScalar(4)
+  warning.material.opacity = 1 - 0.8 * remaining
+}
+
 // A rising wave with a frothy rim for the teh tarik stomp.
 const splash = new T.Group()
 splash.visible = false
@@ -287,17 +305,19 @@ for (let i = 0; i < 288; i++) {
 }
 splash.add(froth)
 let elapsed = 0
-export function tsunami(at: T.Vector3) {
+let reach = 0
+export function tsunami(at: T.Vector3, radius: number) {
   splash.visible = true
   splash.position.copy(at)
   elapsed = 0
+  reach = radius
 }
 function updateSplash(dt: number) {
   if (!splash.visible) return
   elapsed += dt
   const u = Math.min(1, elapsed / 0.83)
-  const r = 3 + 11 * (1 - (1 - u) ** 2)
-  splash.scale.set(r, 2.26 * Math.sin(pi * u) ** 0.84 + 0.03, r)
+  const r = 3 + (reach - 3) * (1 - (1 - u) ** 2)
+  splash.scale.set(r, reach * 0.2 * Math.sin(pi * u) ** 0.84 + 0.03, r)
   tea.opacity = 0.63 * (1 - u * u)
   foam.opacity = 1 - u * u
   if (u >= 1) splash.visible = false

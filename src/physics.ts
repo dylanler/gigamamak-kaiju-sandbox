@@ -77,8 +77,7 @@ export function crush(at: T.Vector3, speed: number) {
   }
   return hits
 }
-export function explosion(at: T.Vector3, stomp = false) {
-  const r = stomp ? 11.5 : 7.18
+export function explosion(at: T.Vector3, r: number, stomp = false) {
   for (const b of blocks) {
     if (b.broken) continue
     const dy = Math.max(0, Math.abs(at.y - b.original.y) - b.size.y * 0.5)

@@ -1,12 +1,14 @@
 import './style.css'
 import * as T from 'three'
-import { audioStart, mute, muted, sfx } from './audio'
+import { audioStart, mute, muted, payoff, restartAudio, setPaused, sfx } from './audio'
 import { blocks, pi, v3 } from './blocks'
 import { city } from './city'
-import { beamFX, boom, burst, fruit, laser, resetFX, tickFX, tsunami, wave } from './fx'
+import { beamFX, boom, burst, fruit, laser, resetFX, tickFX, tsunami, warningRing, wave } from './fx'
 import { motes } from './lighting'
 import { bindPhysics, crush, explosion, rebuild, simulate, slice, syncBlocks, target } from './physics'
 import { camera, canvas, canDraw, draw, resize } from './render'
+import { Sambal, banjirRadius, bombRadius, comboTime, inputBuffer, routesPerCharge } from './sambal'
+import { drawSambal, pickTarget, pop, resetSambal } from './stickers'
 import { animateHero, muzzle, tapir } from './tapir'
 
 const el = (id: string) => document.getElementById(id)!
@@ -45,6 +47,12 @@ let hits = 0,
 const cooldowns = { bomb: 0, stomp: 0, beam: 0 }
 const durations = { bomb: 0.8, stomp: 3, beam: 2.4 }
 const slots = ['bomb', 'stomp', 'beam'] as const
+type Slot = (typeof slots)[number]
+const buffered = new Map<Slot, { direction: number; at: T.Vector3 }>()
+let sambal = new Sambal()
+let radius = 0
+let pullback = 0
+let wideTime = 0
 const fmt = new Intl.NumberFormat('en-MY')
 const defaultAngle = -0.48
 let yaw = defaultAngle
@@ -75,20 +83,56 @@ function hud() {
   el('combo').textContent = 'x' + combo.toFixed(1)
   el('combo').classList.toggle('hot', combo >= 3)
 }
+function heatHud() {
+  const bar = el('heat')
+  bar.classList.toggle('charged', sambal.charged)
+  const name = sambal.charged ? 'Teh Banjir!' : 'Teh Tarik Stomp'
+  el('stomp').classList.toggle('charged', sambal.charged)
+  el('stomp').setAttribute('aria-label', name)
+  el('stompName').textContent = name
+  let tip = 'HIT 3 CHILLIES FOR TEH BANJIR'
+  if (sambal.lit) tip = `SAMBAL  ${sambal.heat}/${routesPerCharge}  •  CHARGE STOMP`
+  if (sambal.charged) tip = 'TEH BANJIR READY  •  STOMP!'
+  el('heatText').textContent = tip
+  bar.hidden = !sambal.charged && sambal.lit === sambal.relays.length
+  bar.querySelectorAll('i').forEach((pip, i) => pip.classList.toggle('lit', i < sambal.heat))
+}
+function refill() {
+  // A chilli can light during windup. Finish that stomp before accepting another.
+  cooldowns.stomp = stomp
+  updateButton('stomp')
+}
+function ignite(start: T.Vector3, reach: number, end?: T.Vector3) {
+  const charged = sambal.charged
+  if (!sambal.ignite(start, reach, end)) return
+  wideTime = 1.62
+  payoff()
+  if (!charged && sambal.charged) {
+    refill()
+    sfx('ready')
+  } else sfx('sizzle')
+  heatHud()
+}
+function updateButton(k: Slot) {
+  const button = el(k)
+  const overlay = button.querySelector<HTMLElement>('.cool')!
+  overlay.style.transform = 'scaleX(' + cooldowns[k] / durations[k] + ')'
+  button.setAttribute('aria-disabled', String(!!cooldowns[k]))
+}
 function updateCooldown(dt: number) {
   for (const k of slots) {
-    if (cooldowns[k] === 0 && dt > 0) continue
+    const queued = buffered.get(k)
+    if (cooldowns[k] === 0 && dt > 0 && !queued) continue
     cooldowns[k] = Math.max(0, cooldowns[k] - dt)
-    const button = el(k) as HTMLButtonElement
-    const overlay = button.querySelector<HTMLElement>('.cool')!
-    overlay.style.transform = 'scaleX(' + cooldowns[k] / durations[k] + ')'
-    button.setAttribute('aria-disabled', String(!!cooldowns[k]))
+    if (queued && !cooldowns[k]) ability(k, queued.direction, queued.at)
+    updateButton(k)
   }
 }
 function score(value: number) {
   hits++
   chain++
-  streak = 3
+  streak = comboTime
+  if (hits === 25) payoff()
   const prev = combo
   combo = Math.min(9.9, 1 + Math.floor(chain / 3) / 10)
   if (Math.floor(prev) !== Math.floor(combo)) {
@@ -107,25 +151,32 @@ function point(event: PointerEvent) {
   pointer.set((event.clientX / innerWidth) * 2 - 1, 1 - (event.clientY / innerHeight) * 2)
   pointerActive = true
 }
-function getTarget() {
+function getTarget(bomb: boolean) {
   if (pointerActive) {
+    const snap = bomb && pickTarget(pointer)
+    if (snap) return snap
     ray.setFromCamera(pointer, camera)
     return target(ray.ray)
   }
   return v3(Math.sin(yaw) * 10, 1, Math.cos(yaw) * 10).add(tapir.position)
 }
-function ability(k: (typeof slots)[number], direction = 1) {
-  if (!ready || paused || cooldowns[k] > 0) return
-  el('notice')
-    .getAnimations()
-    .forEach((a) => a.cancel())
+function ability(k: Slot, direction = 1, queuedTarget?: T.Vector3) {
+  if (!ready || paused || document.hidden || cooldowns[k] > inputBuffer) return
   audioStart()
+  const at = queuedTarget ?? (k === 'stomp' ? tapir.position : getTarget(k === 'bomb'))
+  if (cooldowns[k] > 0) {
+    buffered.set(k, { direction, at })
+    return
+  }
+  buffered.delete(k)
   cooldowns[k] = durations[k]
   if (k === 'stomp') {
+    radius = sambal.useStomp()
+    heatHud()
     stomp = 0.63
     sfx('step')
   } else if (k === 'bomb') {
-    destination.copy(getTarget())
+    destination.copy(at)
     dir.copy(destination).sub(tapir.position)
     if (dir.x * dir.x + dir.z * dir.z > 4) yaw = Math.atan2(dir.x, dir.z)
     origin.copy(muzzle)
@@ -136,8 +187,8 @@ function ability(k: (typeof slots)[number], direction = 1) {
     sfx('launch')
   } else {
     sign = direction
-    dir.copy(getTarget()).sub(tapir.position)
-    aim = pointerActive && Math.hypot(dir.x, dir.z) > 2 ? Math.atan2(dir.x, dir.z) : yaw
+    dir.copy(at).sub(tapir.position)
+    aim = Math.hypot(dir.x, dir.z) > 2 ? Math.atan2(dir.x, dir.z) : yaw
     rotation = aim - sign * 0.96
     sweep = 0.96
     fire = 1
@@ -153,7 +204,8 @@ function abilities(dt: number) {
     burst(fruit.position, 1.4, 2, true)
     if (travel >= 1) {
       fruit.visible = false
-      explosion(destination)
+      ignite(destination, bombRadius)
+      explosion(destination, bombRadius)
       boom(destination)
       hitstop(0.75)
       sfx('bomb')
@@ -162,12 +214,22 @@ function abilities(dt: number) {
   if (stomp > 0) {
     const last = stomp
     stomp = Math.max(0, stomp - dt)
+    warningRing(tapir.position, radius, (stomp - 0.19) / 0.44)
     if (last > 0.19 && stomp <= 0.19) {
       const at = tapir.position
-      explosion(at, true)
-      boom(at, 1.38)
-      tsunami(at)
-      wave(at, 14.5, 0xff2456, 0.82)
+      const charged = radius === banjirRadius
+      ignite(at, radius)
+      explosion(at, radius, true)
+      boom(at, charged ? 1.85 : 1.38)
+      tsunami(at, radius)
+      wave(at, radius, 0xff2456, 0.82)
+      if (charged) {
+        wideTime = 1.8
+        pop(at, 'BANJIR!', true)
+        wave(at, radius, 0x42ffff, 1.15)
+        sfx('banjir')
+        if (sambal.charged) refill()
+      }
       for (let i = 0; i < 16; i++) {
         const a = (i * pi) / 8
         burst(v3(at.x + Math.sin(a) * 3, 0.25, at.z + Math.cos(a) * 3), 9, 14, true)
@@ -184,12 +246,22 @@ function abilities(dt: number) {
       const a = T.MathUtils.lerp(rotation, end, j / steps)
       dir.set(Math.sin(a) * 36, -2.4, Math.cos(a) * 36).add(muzzle)
       slice(muzzle, dir)
+      ignite(muzzle, 1.55, dir)
     }
     beamFX(muzzle, dir, 0.96 - sweep)
     rotation = end
     shake = Math.max(0.16, shake)
     fire = 0.82
   } else laser.visible = false
+  sambal.advance(dt, (at, final) => {
+    const reach = final ? 7.5 : 5
+    explosion(at, reach)
+    boom(at, reach / 9)
+    wave(at, reach, 0xff1567)
+    pop(at, final ? 'PEDAS!' : 'PAK!', final)
+    sfx('hop', final ? 1 : 0)
+    hitstop(final ? 0.59 : 0.32)
+  })
 }
 function movement(dt: number) {
   const held = (key: string) => Number(keys.has(key) || taps.has(key))
@@ -208,7 +280,10 @@ function movement(dt: number) {
   const desired = sweep > 0 ? rotation : yaw
   const turn = desired - tapir.rotation.y
   tapir.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * (sweep > 0 ? 25 : 15)))
-  if (speed > 0.012 && crush(pos, velocity.length())) hitstop(0.39)
+  if (speed > 0.012) {
+    if (crush(pos, velocity.length())) hitstop(0.39)
+    ignite(pos, 2.67)
+  }
   const step = animateHero(time, dt, speed, stomp / 0.63, fire)
   if (step && speed > 0.23) {
     shake = Math.max(shake, 0.18 * speed)
@@ -221,7 +296,13 @@ function cameraUpdate(dt: number) {
   follow.lerp(tapir.position, 1 - Math.exp(-dt * 6))
   const noise = () => shake * (Math.random() - 0.5) * 0.65
   const extra = Math.max(0, 1.24 - camera.aspect) * 6.8
-  camera.position.set(0.6 + noise(), 11.65 + noise() + extra * 0.31, 27.7 + extra + noise()).add(follow)
+  wideTime = Math.max(0, wideTime - dt)
+  pullback += ((wideTime ? 1 : 0) - pullback) * (1 - Math.exp(-dt * (wideTime ? 5 : 2.4)))
+  camera.position.set(
+    0.6 + noise(),
+    11.65 + noise() + extra * 0.31 + pullback * 6,
+    27.7 + extra + noise() + pullback * 6,
+  ).add(follow)
   camera.lookAt(follow.x, 4.45, follow.z)
   camera.updateMatrixWorld()
 }
@@ -229,6 +310,10 @@ function reset() {
   if (!ready) return
   rebuild()
   resetFX()
+  resetSambal()
+  sambal = new Sambal()
+  wideTime = pullback = radius = 0
+  heatHud()
   fruit.visible = laser.visible = false
   travel = stomp = sweep = shake = fire = slow = time = speed = 0
   hits = cash = chain = streak = 0
@@ -237,13 +322,16 @@ function reset() {
   follow.set(0, 0, 0)
   velocity.set(0, 0, 0)
   yaw = tapir.rotation.y = defaultAngle
+  animateHero(0, 0, 0, 0, 0)
+  for (const id of ['combo', 'impact']) el(id).getAnimations().forEach(a => a.cancel())
+  el('fuse').style.transform = 'scaleX(0)'
   for (const k of slots) cooldowns[k] = 0
-  release()
+  clearInputs()
   pointerActive = false
   cameraUpdate(0)
   hud()
   updateCooldown(0)
-  audioStart()
+  restartAudio()
   sfx('rebuild')
   notice('CITY REBUILT!')
 }
@@ -259,12 +347,12 @@ function release() {
 function pause() {
   if (!ready) return
   paused = !paused
-  release()
+  clearInputs()
+  setPaused(paused || document.hidden)
   if (paused) pauseScreen.showModal()
   else pauseScreen.close()
 }
 function sound() {
-  audioStart()
   mute()
   const b = el('audio')
   b.classList.toggle('muted', muted)
@@ -285,7 +373,16 @@ pauseScreen.addEventListener('cancel', (e) => {
   e.preventDefault()
   pause()
 })
-window.addEventListener('blur', release)
+function clearInputs() {
+  release()
+  buffered.clear()
+}
+window.addEventListener('blur', clearInputs)
+document.addEventListener('visibilitychange', () => {
+  clearInputs()
+  last = performance.now()
+  setPaused(paused || document.hidden)
+})
 window.addEventListener('resize', () => {
   resize()
   cameraUpdate(0)
@@ -300,8 +397,8 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (paused) return
-  audioStart()
   if (['w', 'a', 's', 'd'].includes(k)) {
+    audioStart()
     taps.add(k)
     keys.add(k)
     el(k).classList.add('down')
@@ -322,6 +419,10 @@ canvas.addEventListener('pointerdown', (e) => {
     if (!drag) {
       drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false }
       canvas.setPointerCapture(e.pointerId)
+    } else if (drag.moved) {
+      point(e)
+      ability('bomb')
+      pointerActive = false
     }
     return
   }
@@ -351,7 +452,9 @@ canvas.addEventListener('pointerup', (e) => {
   }
   release()
 })
-canvas.addEventListener('pointercancel', release)
+canvas.addEventListener('pointercancel', (e) => {
+  if (e.pointerId === drag?.id) release()
+})
 
 let last = 0
 function frame(now: number) {
@@ -380,9 +483,11 @@ function frame(now: number) {
     }
   }
   if (previousHits !== hits) hud()
+  el('fuse').style.transform = 'scaleX(' + Math.max(0, streak / comboTime) + ')'
   if (canDraw()) {
     syncBlocks()
     draw(speed > 0.01 || fruit.visible || sweep > 0 || stomp > 0 || streak > 0)
+    drawSambal(sambal, time, camera, tapir.position, hits / blocks.length)
   }
 }
 async function init() {
@@ -391,6 +496,8 @@ async function init() {
   bindPhysics((b) => score(b.value))
   cameraUpdate(0)
   tapir.rotation.y = yaw
+  animateHero(0, 0, 0, 0, 0)
+  heatHud()
   ready = true
   last = performance.now()
   requestAnimationFrame(frame)
