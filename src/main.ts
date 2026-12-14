@@ -146,7 +146,7 @@ function score(value: number, attack?: Attack) {
     sfx('combo', Math.floor(combo.multiplier) % 4)
     el('combo').animate([{ scale: 1.5 }, { scale: 1 }], { duration: 275 })
   }
-  if (hits === blocks.length) notice('100%  •  SYABAS!')
+  if (hits === blocks.length) notice('100%  •  WELL DONE!')
   cash += Math.round((value * combo.multiplier) / 100) * 100
 }
 function hitstop(n: number) {
@@ -266,7 +266,7 @@ function abilities(dt: number) {
     explosion(at, reach)
     boom(at, reach / 9)
     wave(at, reach, 0xff1567)
-    pop(at, final ? 'PEDAS!' : 'PAK!', final)
+    pop(at, final ? 'SPICY!' : 'POW!', final)
     sfx('hop', final ? 1 : 0)
     hitstop(final ? 0.59 : 0.32)
   })
