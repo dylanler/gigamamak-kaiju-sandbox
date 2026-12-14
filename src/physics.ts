@@ -4,6 +4,7 @@ import { Block, blocks, world, v3 } from './blocks'
 import { tapir } from './tapir'
 import { burst, scatter } from './fx'
 import { sfx } from './audio'
+import type { Attack } from './combo'
 
 const rand = Math.random
 const active = new Set<Block>(),
@@ -16,8 +17,8 @@ const transform = new T.Matrix4(),
   scale = v3()
 const hidden = new T.Matrix4().makeScale(0, 0, 0).setPosition(0, -20, 0)
 const occluded = new Set<Block>()
-let score: (b: Block) => void
-export function bindPhysics(onBreak: (b: Block) => void) {
+let score: (value: number, attack?: Attack) => void
+export function bindPhysics(onBreak: typeof score) {
   score = onBreak
   for (const b of blocks) byBody.set(b.body.id, b)
   world.addEventListener('beginContact', ({ bodyA: a, bodyB: b }: { bodyA: C.Body; bodyB: C.Body }) => {
@@ -37,7 +38,7 @@ export function bindPhysics(onBreak: (b: Block) => void) {
     }
   })
 }
-function launch(b: Block, vel: T.Vector3) {
+function launch(b: Block, vel: T.Vector3, attack?: Attack) {
   if (b.broken) return
   b.broken = true
   scatter(b)
@@ -58,7 +59,7 @@ function launch(b: Block, vel: T.Vector3) {
     above.tilt = Math.atan2(vel.x, vel.z) + (rand() - 0.5) * 0.63
   }
   burst(b.original, 4, 6 + Math.min(20, Math.ceil(b.size.x * b.size.y)))
-  score(b)
+  score(b.value, attack)
   sfx('collapse')
 }
 function horizontal(b: Block, at: T.Vector3) {
@@ -72,12 +73,13 @@ export function crush(at: T.Vector3, speed: number) {
     if (b.broken || b.original.y > 8.5 || horizontal(b, at) > 2.67) continue
     const angle = Math.atan2(b.original.x - at.x, b.original.z - at.z)
     const power = 6 + speed * 0.4 + rand() * 4
-    launch(b, v3(Math.sin(angle) * power, 3 + rand() * 6, Math.cos(angle) * power))
+    launch(b, v3(Math.sin(angle) * power, 3 + rand() * 6, Math.cos(angle) * power), 'charge')
     hits++
   }
   return hits
 }
-export function explosion(at: T.Vector3, r: number, stomp = false) {
+export function explosion(at: T.Vector3, r: number, attack?: 'bomb' | 'stomp') {
+  const stomp = attack === 'stomp'
   for (const b of blocks) {
     if (b.broken) continue
     const dy = Math.max(0, Math.abs(at.y - b.original.y) - b.size.y * 0.5)
@@ -86,7 +88,7 @@ export function explosion(at: T.Vector3, r: number, stomp = false) {
     const power = 1 - (d / r) * 0.74
     const force = power * (13 + rand() * 8)
     const a = Math.atan2(b.original.x - at.x, b.original.z - at.z) + (rand() - 0.5) * 0.74
-    launch(b, v3(Math.sin(a) * force, (stomp ? 16 : 7) * power + rand() * 7, Math.cos(a) * force))
+    launch(b, v3(Math.sin(a) * force, (stomp ? 16 : 7) * power + rand() * 7, Math.cos(a) * force), attack)
   }
   for (const b of active) {
     const body = b.body
@@ -134,6 +136,7 @@ export function slice(from: T.Vector3, to: T.Vector3) {
     launch(
       b,
       v3(ray.direction.x * 12 + (rand() - 0.5) * 5, 3 + rand() * 5, ray.direction.z * 12 + (rand() - 0.5) * 5),
+      'beam',
     )
     burst(hit, 9, 18, true)
   }
@@ -186,20 +189,16 @@ export function syncBlocks() {
   for (const b of active) {
     const body = b.body
     const { x, y, z } = body.position
-    // Clear large, spent fragments caught between the camera and the tapir.
-    if (
-      b.age > 1.2 &&
-      z - at.z > 2.7 &&
-      Math.abs(x - at.x) < b.size.x * 0.5 + 2.4 &&
-      y + b.size.y * 0.5 > (z - at.z) * 0.38
-    ) {
-      b.update(hidden)
-      continue
-    }
+    // Burn out the neon on spent debris before it can read as another target.
+    const foreground = T.MathUtils.smoothstep(z - at.z, 1, 5)
+    const spent = T.MathUtils.smoothstep(b.age, 0.42, 1.55)
+    const fade = spent * foreground
+    const cover = Math.abs(x - at.x) < b.size.x * 0.5 + 2.4 && y + b.size.y * 0.5 > (z - at.z) * 0.38
+    const dim = Math.round((0.55 * spent + 0.4 * fade) * 16) / 16
     const rot = body.quaternion
-    const s = Math.min(1, (6.25 - b.age) * 1.42)
+    const s = Math.min(1, (6.25 - b.age) * 1.42) * (1 - fade * (cover ? 1 : 0.65))
     transform.compose(p.set(x, y, z), q.set(rot.x, rot.y, rot.z, rot.w), scale.setScalar(s))
-    b.update(transform)
+    b.update(transform, 1 - dim)
   }
 }
 export function rebuild() {

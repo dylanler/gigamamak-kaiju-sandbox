@@ -20,14 +20,16 @@ Open the local URL printed by Vite in a WebGL 2 browser. Sound starts on the fir
 | Stomp and charge | Hold WASD or drag on the city |
 | Launch a Musang King Durian Bomb | Click or tap a target |
 | Teh Tarik Tsunami Stomp | Space or right-click |
-| Sweep the Laser Roti Canai Beam | Aim and press Q or E for opposite directions |
+| Sweep the Laser Roti Canai Beam | Aim and press Q or E, or tap the left or right half of the beam button |
 | Rebuild city | R |
 | Mute or unmute | M |
 | Pause and see controls | Escape or P |
 
 The three ability buttons work on both desktop and touchscreens. Drag with one finger and tap with another to aim while moving. Without a pointer target, attacks follow the tapir's heading. The dark overlay on each ability recedes as it recharges. Inputs in the last 180 ms of a cooldown fire as soon as the ability is ready.
 
-Hit a chilli with any attack or run through it to launch two bouncing sambal blasts. Every three chillies refill Stomp and charge Teh Banjir. Move during the windup to steer the larger wave into another street. The fuse under the combo counts down the three seconds until the multiplier resets.
+Hit a chilli with any attack or run through it to launch two bouncing sambal blasts. Every three chillies refill Stomp and charge Teh Banjir. Move during the windup to steer the larger wave into another street.
+
+Break a section directly with a bomb, stomp, beam or running charge to renew the three-second combo fuse. Switch attacks between hits for a +2× Campur bonus. Sambal hops and falling debris earn the active multiplier without renewing the fuse. From 75% destruction, tap the cyan target to bomb a surviving section.
 
 ## How destruction works
 

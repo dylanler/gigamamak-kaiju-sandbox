@@ -7,11 +7,33 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#110d29" />
+    <style>
+      html { background: #160f2e }
+      main[inert] > :not(#playfield) { visibility: hidden }
+      #startup:not([hidden]) {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        justify-items: center;
+        align-content: center;
+        gap: 1rem;
+        color: white;
+        background: radial-gradient(ellipse at 50% 100%, #68296f, #160f2e 70%);
+      }
+    </style>
+    <link rel="stylesheet" href="/src/style.css" />
     <link rel="icon" href="/durian.svg" />
     <title>GIGAMAMAK: Durian Kaiju Sandbox</title>
   </head>
   <body>
-    <main>
+    <section id="startup" role="status">
+      <img src="/durian.svg" width="96" height="96" alt="" />
+      <div class="logo"><h1 data-copy="GIGAMAMAK">GIGA<span>MAMAK</span></h1></div>
+      <span id="status">Lighting up Bukit Bintang…</span>
+      <button id="retry" hidden>RELOAD GAME</button>
+    </section>
+    <main inert>
       <canvas
         id="playfield"
         aria-label="Destructible Bukit Bintang. Move with WASD. Aim and click to launch a durian bomb. Press escape for controls."
@@ -35,6 +57,7 @@
             <label>COMBO</label>
             <div id="combo">x1.0</div>
             <div id="fuse"></div>
+            <span id="mixBonus" hidden>CAMPUR! +2×</span>
           </div>
         </section>
         <nav>
@@ -95,11 +118,15 @@
           <button
             class="ability frame"
             id="beam"
-            title="Laser Roti Canai Beam · Q or E to sweep"
-            aria-label="Fire Roti Canai Beam"
+            title="Roti Canai Beam · Left half Q, right half E"
+            aria-label="Fire Roti Canai Beam. Tap the left or right half to choose sweep direction."
           >
             <div class="cool"></div>
             <img src="/roti.svg" alt="" />
+            <span class="sweepHints" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M20 17a8 8 0 0 0-16-2m-1-7 1 7 7-2"/></svg>
+              <svg viewBox="0 0 24 24"><path d="M20 17a8 8 0 0 0-16-2m-1-7 1 7 7-2"/></svg>
+            </span>
             <div class="detail">
               <b>Roti Canai Beam</b>
               <div><kbd>Q</kbd> <em>/</em> <kbd>E</kbd></div>
@@ -124,8 +151,9 @@
             <div>Stomp & charge <span>WASD / Drag</span></div>
             <div>Musang King Durian Bomb <span>Click / Tap</span></div>
             <div>Teh Tarik Tsunami Stomp <span>Space / RMB</span></div>
-            <div>Laser Roti Canai Beam <span>Q / E</span></div>
-            <div>Keep combo alive <span>Hit every 3s</span></div>
+            <div>Roti Canai Beam <span>Q / E or tap left / right half</span></div>
+            <div>Keep combo alive <span>Direct hit every 3s</span></div>
+            <div>Campur bonus <span>Switch attacks for +2×</span></div>
             <div>Rebuild City <span>R</span></div>
           </div>
           <button id="resume">RESUME GAME</button>

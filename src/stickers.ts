@@ -64,27 +64,74 @@ function marker(relay: Relay, camera: Camera, time: number, size: number) {
   c.restore()
 }
 
-// On portrait displays a whole street can sit outside the camera. Offer one
-// directional target there. In the last 15%, help find tiny surviving sections.
+// Trace the silhouette of the section's oriented box rather than drawing
+// through the middle of a roof or billboard with a wireframe.
+function outline(block: Block, camera: Camera, size: number) {
+  const points: Vector2[] = []
+  for (const x of [-0.5, 0.5]) {
+    for (const y of [-0.5, 0.5]) {
+      for (const z of [-0.5, 0.5]) {
+        arc.set(x, y, z).multiply(block.size).applyMatrix4(block.base)
+        const p = project(arc, camera, 0)
+        if (p.z < -1 || p.z > 1) return
+        points.push(new Vector2(p.x, p.y))
+      }
+    }
+  }
+  points.sort((a, b) => a.x - b.x || a.y - b.y)
+  const edge = new Vector2()
+  const side = new Vector2()
+  const path = new Path2D()
+  for (let i = 0; i < 2; i++) {
+    const hull: Vector2[] = []
+    for (const point of points) {
+      while (hull.length > 1) {
+        const a = hull[hull.length - 2]
+        const b = hull[hull.length - 1]
+        if (edge.subVectors(b, a).cross(side.subVectors(point, a)) > 0) break
+        hull.pop()
+      }
+      hull.push(point)
+    }
+    for (const point of hull) path.lineTo(point.x, point.y)
+    points.reverse()
+  }
+  path.closePath()
+  c.save()
+  c.strokeStyle = ink
+  c.lineWidth = 5 * size
+  c.stroke(path)
+  c.shadowBlur = 9
+  c.shadowColor = '#12eaff'
+  paint(path, '#26faff25', 2.6 * size, '#87ffff')
+  c.restore()
+}
+
+// Prefer a visible survivor over an off-screen one, then show a directional
+// target when the last sections are outside the camera.
 function guide(sambal: Sambal, camera: Camera, hero: Vector3, size: number, destruction: number) {
   let relay: Relay | undefined
   let block: Block | undefined
   let distance = Infinity
-  for (const candidate of sambal.relays) {
-    if (candidate.next) continue
-    const d = hero.distanceToSquared(candidate.path[0])
-    if (d < distance) {
-      distance = d
-      relay = candidate
-    }
-  }
-  if (!relay && destruction >= 0.85) {
+  if (destruction >= 0.75) {
     for (const candidate of blocks) {
-      if (candidate.broken) continue
-      const d = hero.distanceToSquared(candidate.original)
+      if (candidate.broken || candidate.delay >= 0) continue
+      const { x, y, z } = project(candidate.original, camera, 0)
+      const visible = Math.abs(z) <= 1 && x > 24 && x < innerWidth - 24 && y > innerHeight * 0.19 && y < innerHeight * 0.75
+      const d = hero.distanceToSquared(candidate.original) + (visible ? 0 : 10000)
       if (d < distance) {
         distance = d
         block = candidate
+      }
+    }
+    if (block) outline(block, camera, size)
+  } else if (!targets.length) {
+    for (const candidate of sambal.relays) {
+      if (candidate.next) continue
+      const d = hero.distanceToSquared(candidate.path[0])
+      if (d < distance) {
+        distance = d
+        relay = candidate
       }
     }
   }
@@ -229,6 +276,6 @@ export function drawSambal(sambal: Sambal, time: number, camera: Camera, hero: V
     if (!relay.next) marker(relay, camera, time, size)
     else if (relay.next < relay.path.length) lob(relay, camera, size)
   }
-  if (!targets.length) guide(sambal, camera, hero, size, destruction)
+  guide(sambal, camera, hero, size, destruction)
   lettering(camera, time, size)
 }

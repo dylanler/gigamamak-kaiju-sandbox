@@ -16,7 +16,6 @@ export const bombRadius = 7.18
 export const stompRadius = 11.5
 export const banjirRadius = 18
 export const inputBuffer = 0.18
-export const comboTime = 3
 export const routesPerCharge = 3
 export type Relay = { path: Vector3[]; elapsed: number; next: number }
 

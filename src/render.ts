@@ -1,21 +1,17 @@
 import * as T from 'three'
+import { frameFence } from './frame'
 
 export const scene = new T.Scene()
 export const camera = new T.PerspectiveCamera(39, 1, 0.3, 250)
 export const canvas = document.querySelector<HTMLCanvasElement>('#playfield')!
-const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', alpha: false })
-const gl = renderer.getContext() as WebGL2RenderingContext
-const info = gl.getExtension('WEBGL_debug_renderer_info')
-const software = !!info && /swiftshader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
-renderer.toneMapping = T.ACESFilmicToneMapping
-renderer.toneMappingExposure = 1.04
-renderer.shadowMap.enabled = true
-renderer.shadowMap.type = T.PCFSoftShadowMap
+let renderer: T.WebGLRenderer
+let gl: WebGL2RenderingContext
+let software = false
+let bloom = true
 scene.fog = new T.FogExp2(0x53478b, 0.0125)
 const sun = new T.DirectionalLight(0xffebd3, 1.82)
 sun.position.set(-22, 32, 16)
 sun.castShadow = true
-sun.shadow.mapSize.set(software ? 1024 : 2048, software ? 1024 : 2048)
 Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 0.1, far: 105 })
 sun.shadow.normalBias = 0.033
 sun.shadow.bias = -0.00018
@@ -47,7 +43,7 @@ scene.add(sky)
 
 // Extract bright pixels in linear HDR. The mip chain gives the neon both
 // a sharp halo and a softer, wider glow before the final filmic transform.
-const hdr = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: software ? 0 : 2 })
+const hdr = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType })
 const light = new T.WebGLRenderTarget(1, 1, {
   type: T.HalfFloatType,
   depthBuffer: false,
@@ -103,7 +99,36 @@ const composite = pass(`
   }`)
 const quad = new T.Mesh(new T.PlaneGeometry(2, 2), extract)
 let reduced = false
+export function initRenderer() {
+  renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', alpha: false })
+  gl = renderer.getContext() as WebGL2RenderingContext
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.04
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFSoftShadowMap
+  configureContext()
+  canvas.addEventListener('webglcontextrestored', configureContext)
+}
+
+// Three restores its own caches first. The previous GPU fence and extension
+// handles don't survive a reset, and the new device may have different limits.
+function configureContext() {
+  fence = frameFence(gl)
+  reduced = false
+  const info = gl.getExtension('WEBGL_debug_renderer_info')
+  software = !!info && /swiftshader|llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+  bloom = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float')
+  hdr.samples = software ? 0 : 2
+  sun.shadow.mapSize.setScalar(software ? 1024 : 2048)
+  resize()
+}
+
+export function contextLost() {
+  return gl.isContextLost()
+}
+
 export function resize() {
+  if (!renderer || contextLost()) return
   camera.aspect = innerWidth / innerHeight
   camera.fov = Math.min(63, 39 * Math.max(1, Math.pow(1.25 / camera.aspect, 0.52)))
   camera.updateProjectionMatrix()
@@ -121,12 +146,29 @@ export function resize() {
 }
 // On CPU WebGL, favor a responsive simulation during combat, then restore
 // full device resolution as soon as the last effects settle.
-export function draw(inMotion: boolean) {
+export function draw(inMotion: boolean, firstFrame = false) {
   if (software && inMotion !== reduced) {
     reduced = inMotion
     resize()
   }
   sky.position.copy(camera.position)
+  if (bloom) {
+    drawBloom()
+    // Some drivers advertise float targets but reject multisampling them.
+    // Give those devices a direct scene render before showing the retry UI.
+    if (firstFrame && !contextLost() && gl.getError() !== gl.NO_ERROR) {
+      bloom = false
+      hdr.dispose()
+      light.dispose()
+    }
+  }
+  if (!bloom) renderer.render(scene, camera)
+  if (contextLost()) return
+  if (firstFrame && gl.getError() !== gl.NO_ERROR) throw new Error('Could not render the city')
+  if (software || firstFrame) fence.submit(firstFrame)
+}
+
+function drawBloom() {
   renderer.setRenderTarget(hdr)
   renderer.render(scene, camera)
   renderer.setRenderTarget(light)
@@ -135,16 +177,10 @@ export function draw(inMotion: boolean) {
   renderer.setRenderTarget(null)
   quad.material = composite
   renderer.render(quad, screenCamera)
-  if (software) sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
 }
 
 // Keep slower software WebGL drivers from queuing many frames of input latency.
-let sync: WebGLSync | null = null
+let fence: ReturnType<typeof frameFence>
 export function canDraw() {
-  if (!software) return true
-  if (!sync) return true
-  if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) return false
-  gl.deleteSync(sync)
-  sync = null
-  return true
+  return fence.ready()
 }

@@ -1,17 +1,20 @@
-import './style.css'
 import * as T from 'three'
 import { audioStart, mute, muted, payoff, restartAudio, setPaused, sfx } from './audio'
 import { blocks, pi, v3 } from './blocks'
 import { city } from './city'
+import { Attack, Combo, comboTime } from './combo'
 import { beamFX, boom, burst, fruit, laser, resetFX, tickFX, tsunami, warningRing, wave } from './fx'
 import { motes } from './lighting'
 import { bindPhysics, crush, explosion, rebuild, simulate, slice, syncBlocks, target } from './physics'
-import { camera, canvas, canDraw, draw, resize } from './render'
-import { Sambal, banjirRadius, bombRadius, comboTime, inputBuffer, routesPerCharge } from './sambal'
+import { camera, canvas, canDraw, contextLost, draw, initRenderer, resize } from './render'
+import { Sambal, banjirRadius, bombRadius, inputBuffer, routesPerCharge } from './sambal'
 import { drawSambal, pickTarget, pop, resetSambal } from './stickers'
 import { animateHero, muzzle, tapir } from './tapir'
 
 const el = (id: string) => document.getElementById(id)!
+const game = document.querySelector('main')!
+const startup = el('startup')
+const retry = el('retry')
 const keys = new Set<string>()
 const taps = new Set<string>()
 const pauseScreen = document.querySelector('dialog')!
@@ -39,11 +42,10 @@ let time = 0,
   shake = 0,
   slow = 0,
   fire = 0
-let hits = 0,
-  combo = 1,
-  cash = 0,
-  streak = 0,
-  chain = 0
+let hits = 0
+let cash = 0
+let combo = new Combo()
+let bonusTime = 0
 const cooldowns = { bomb: 0, stomp: 0, beam: 0 }
 const durations = { bomb: 0.8, stomp: 3, beam: 2.4 }
 const slots = ['bomb', 'stomp', 'beam'] as const
@@ -80,8 +82,8 @@ function hud() {
   el('fill').style.width = percent + '%'
   el('percent').textContent = percent + '%'
   el('money').textContent = fmt.format(cash)
-  el('combo').textContent = 'x' + combo.toFixed(1)
-  el('combo').classList.toggle('hot', combo >= 3)
+  el('combo').textContent = 'x' + combo.multiplier.toFixed(1)
+  el('combo').classList.toggle('hot', combo.multiplier >= 3)
 }
 function heatHud() {
   const bar = el('heat')
@@ -128,19 +130,20 @@ function updateCooldown(dt: number) {
     updateButton(k)
   }
 }
-function score(value: number) {
+function score(value: number, attack?: Attack) {
   hits++
-  chain++
-  streak = comboTime
   if (hits === 25) payoff()
-  const prev = combo
-  combo = Math.min(9.9, 1 + Math.floor(chain / 3) / 10)
-  if (Math.floor(prev) !== Math.floor(combo)) {
-    sfx('combo', Math.floor(combo) % 4)
+  const prev = combo.multiplier
+  if (combo.hit(attack)) {
+    bonusTime = 1.2
+    el('mixBonus').hidden = false
+  }
+  if (Math.floor(prev) !== Math.floor(combo.multiplier)) {
+    sfx('combo', Math.floor(combo.multiplier) % 4)
     el('combo').animate([{ scale: 1.5 }, { scale: 1 }], { duration: 275 })
   }
   if (hits === blocks.length) notice('100%  •  SYABAS!')
-  cash += Math.round((value * combo) / 100) * 100
+  cash += Math.round((value * combo.multiplier) / 100) * 100
 }
 function hitstop(n: number) {
   shake = Math.max(shake, n)
@@ -186,6 +189,7 @@ function ability(k: Slot, direction = 1, queuedTarget?: T.Vector3) {
     fire = 1
     sfx('launch')
   } else {
+    combo.startSweep()
     sign = direction
     dir.copy(at).sub(tapir.position)
     aim = Math.hypot(dir.x, dir.z) > 2 ? Math.atan2(dir.x, dir.z) : yaw
@@ -205,7 +209,7 @@ function abilities(dt: number) {
     if (travel >= 1) {
       fruit.visible = false
       ignite(destination, bombRadius)
-      explosion(destination, bombRadius)
+      explosion(destination, bombRadius, 'bomb')
       boom(destination)
       hitstop(0.75)
       sfx('bomb')
@@ -219,7 +223,7 @@ function abilities(dt: number) {
       const at = tapir.position
       const charged = radius === banjirRadius
       ignite(at, radius)
-      explosion(at, radius, true)
+      explosion(at, radius, 'stomp')
       boom(at, charged ? 1.85 : 1.38)
       tsunami(at, radius)
       wave(at, radius, 0xff2456, 0.82)
@@ -316,8 +320,9 @@ function reset() {
   heatHud()
   fruit.visible = laser.visible = false
   travel = stomp = sweep = shake = fire = slow = time = speed = 0
-  hits = cash = chain = streak = 0
-  combo = 1
+  hits = cash = bonusTime = 0
+  el('mixBonus').hidden = true
+  combo = new Combo()
   tapir.position.set(0, 0, 0)
   follow.set(0, 0, 0)
   velocity.set(0, 0, 0)
@@ -362,8 +367,13 @@ function sound() {
   if (!muted) sfx('combo')
 }
 for (const id of slots) {
-  el(id).addEventListener('click', () => ability(id))
-  el(id).addEventListener('pointerenter', () => (pointerActive = false))
+  const button = el(id)
+  button.addEventListener('click', event => {
+    const bounds = button.getBoundingClientRect()
+    const reverse = id === 'beam' && event.clientX > bounds.left + bounds.width / 2
+    ability(id, reverse ? -1 : 1)
+  })
+  button.addEventListener('pointerenter', () => (pointerActive = false))
 }
 el('rebuild').addEventListener('click', reset)
 el('audio').addEventListener('click', sound)
@@ -381,11 +391,12 @@ window.addEventListener('blur', clearInputs)
 document.addEventListener('visibilitychange', () => {
   clearInputs()
   last = performance.now()
-  setPaused(paused || document.hidden)
+  setPaused(!ready || paused || document.hidden)
 })
 window.addEventListener('resize', () => {
   resize()
   cameraUpdate(0)
+  submitted = false
 })
 window.addEventListener('keydown', (e) => {
   if (!ready || e.metaKey || e.ctrlKey || e.altKey) return
@@ -457,16 +468,76 @@ canvas.addEventListener('pointercancel', (e) => {
 })
 
 let last = 0
+let submitted = false
+let retryTimer = window.setTimeout(() => (retry.hidden = false), 12000)
+retry.addEventListener('click', () => location.reload())
+
+function cover(message: string) {
+  ready = submitted = false
+  clearInputs()
+  setPaused(true)
+  pauseScreen.close()
+  game.inert = true
+  startup.hidden = false
+  el('status').textContent = message
+  clearTimeout(retryTimer)
+  retryTimer = window.setTimeout(() => (retry.hidden = false), 12000)
+}
+
+function failed(error: unknown) {
+  console.error(error)
+  cover('Couldn’t load Bukit Bintang. Check WebGL 2 and try again.')
+  retry.hidden = false
+}
+
+// Leave the city behind the cover until the GPU has finished all passes.
+// A restore follows this same path without advancing simulation or speech.
+function presentCity() {
+  if (!canDraw()) return
+  if (!submitted) {
+    syncBlocks()
+    draw(false, true)
+    if (contextLost()) return
+    submitted = true
+    return
+  }
+  drawSambal(sambal, time, camera, tapir.position, hits / blocks.length)
+  ready = true
+  clearTimeout(retryTimer)
+  retry.hidden = startup.hidden = true
+  game.inert = false
+  if (paused) pauseScreen.showModal()
+  setPaused(paused || document.hidden)
+}
+
 function frame(now: number) {
-  requestAnimationFrame(frame)
   const elapsed = Math.min(0.09, Math.max(0, (now - last) / 1000))
   last = now
-  if (paused || document.hidden) return
+  try {
+    if (!document.hidden && !contextLost()) {
+      if (!ready) presentCity()
+      else if (!paused) play(elapsed)
+    }
+  } catch (error) {
+    if (!contextLost()) {
+      failed(error)
+      return
+    }
+  }
+  requestAnimationFrame(frame)
+}
+function play(elapsed: number) {
   const dt = elapsed * (slow > 0 ? 0.27 : 1)
   slow = Math.max(0, slow - elapsed)
   time += dt
   shake *= Math.exp(-dt * 8.4)
   const previousHits = hits
+  const previousCombo = combo.multiplier
+  combo.advance(dt)
+  if (bonusTime > 0) {
+    bonusTime = Math.max(0, bonusTime - dt)
+    if (!bonusTime) el('mixBonus').hidden = true
+  }
   movement(dt)
   abilities(dt)
   simulate(dt)
@@ -474,32 +545,28 @@ function frame(now: number) {
   motes(time)
   cameraUpdate(dt)
   updateCooldown(dt)
-  if (streak > 0) {
-    streak -= dt
-    if (streak <= 0) {
-      chain = 0
-      combo = 1
-      hud()
-    }
-  }
-  if (previousHits !== hits) hud()
-  el('fuse').style.transform = 'scaleX(' + Math.max(0, streak / comboTime) + ')'
+  if (previousHits !== hits || previousCombo !== combo.multiplier) hud()
+  el('fuse').style.transform = 'scaleX(' + combo.remaining / comboTime + ')'
   if (canDraw()) {
     syncBlocks()
-    draw(speed > 0.01 || fruit.visible || sweep > 0 || stomp > 0 || streak > 0)
-    drawSambal(sambal, time, camera, tapir.position, hits / blocks.length)
+    draw(speed > 0.01 || fruit.visible || sweep > 0 || stomp > 0 || combo.remaining > 0)
+    if (!contextLost()) drawSambal(sambal, time, camera, tapir.position, hits / blocks.length)
   }
 }
 async function init() {
-  resize()
+  initRenderer()
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault()
+    cover('Restoring Bukit Bintang…')
+  })
+  canvas.addEventListener('webglcontextrestored', () => cameraUpdate(0))
   await city()
-  bindPhysics((b) => score(b.value))
+  bindPhysics(score)
   cameraUpdate(0)
   tapir.rotation.y = yaw
   animateHero(0, 0, 0, 0, 0)
   heatHud()
-  ready = true
   last = performance.now()
   requestAnimationFrame(frame)
 }
-void init()
+void init().catch(failed)

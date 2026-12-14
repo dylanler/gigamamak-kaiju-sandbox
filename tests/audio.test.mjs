@@ -13,8 +13,8 @@ class Context {
   async resume() { this.state = 'running' }
   createGain() {
     return {
-      gain: { setTargetAtTime() {}, cancelScheduledValues() {} },
-      connect() {}, disconnect() {},
+      gain: { setTargetAtTime(level) { this.value = level }, cancelScheduledValues() {} },
+      connect(node) { this.output = node }, disconnect() {},
     }
   }
   createDynamicsCompressor() { return { connect() {} } }
@@ -22,7 +22,7 @@ class Context {
   async decodeAudioData(track) { return track }
   createBufferSource() {
     return {
-      connect() {},
+      connect(node) { this.output = node },
       start() { started.push(this) },
       stop() {
         this.stopped = true
@@ -84,6 +84,34 @@ test('round audio starts on input, queues each line once and cancels stale playb
   audioStart()
   await settle()
   assert.deepEqual(tracks().slice(4).sort(), ['/intro.mp3', '/score.mp3'])
+})
+
+test('speech goes straight to the mix and ducks even a late-loading score', async t => {
+  setup(t)
+  const { audioStart, mute, payoff } = await import('../src/audio.ts?duck')
+  const { promise, resolve } = Promise.withResolvers()
+  const load = globalThis.fetch
+  globalThis.fetch = async track => {
+    if (track === '/score.mp3') await promise
+    return load(track)
+  }
+  audioStart()
+  await settle()
+  const [intro] = started
+  resolve()
+  await settle()
+  const music = started[1].output
+  assert.equal(intro.output, music.output)
+  assert.equal(music.gain.value, 0.15)
+  intro.stop()
+  await settle()
+  assert.equal(music.gain.value, 0.27)
+  payoff()
+  await settle()
+  assert.equal(started[2].output, intro.output)
+  assert.equal(music.gain.value, 0.15)
+  mute()
+  assert.equal(music.gain.value, 0.27)
 })
 
 test('unavailable audio can be retried next round', async t => {

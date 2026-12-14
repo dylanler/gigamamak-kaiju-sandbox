@@ -45,6 +45,7 @@ export class Block {
   value = 0
   delay = -1
   tilt = 0
+  private brightness = 1
   size = new T.Vector3()
   constructor(x = 0, y = 0, z = 0, angle = 0) {
     this.original = v3(x, y, z)
@@ -119,15 +120,21 @@ export class Block {
   cone(color: number, x: number, y: number, z: number, w: number, h: number, d = w, light = 0, ry = 0, rz = 0) {
     return this.add(cone, light ? lit : solid, color, x, y, z, w, h, d, light || 1, ry, rz)
   }
-  update(transform = this.base) {
+  update(transform = this.base, brightness = 1) {
     for (const p of this.parts) {
       const mesh = p.batch.mesh!
+      if (this.brightness !== brightness) {
+        mesh.setColorAt(p.index, faded.copy(p.color).multiplyScalar(brightness))
+        mesh.instanceColor!.needsUpdate = true
+      }
       if (this.broken && mesh.material.transparent) mesh.setMatrixAt(p.index, hideLight)
       else mesh.setMatrixAt(p.index, temp.multiplyMatrices(transform, p.matrix))
       mesh.instanceMatrix.needsUpdate = true
     }
+    this.brightness = brightness
   }
 }
+const faded = new T.Color()
 const temp = new T.Matrix4(),
   hideLight = new T.Matrix4().makeScale(0, 0, 0)
 export const decor = new Block()

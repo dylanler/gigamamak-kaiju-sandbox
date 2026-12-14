@@ -208,6 +208,18 @@ label {
 #combo.hot + #fuse {
   background: var(--pink);
 }
+#mixBonus {
+  position: absolute;
+  top: calc(100% + 0.65rem);
+  right: -0.7rem;
+  padding: 0.25em 0.65em;
+  white-space: nowrap;
+  background: var(--yellow);
+  color: var(--ink);
+  box-shadow: 0 0.18em var(--ink);
+  font: 800 italic max(11px, 1.1rem)/1.1 'Barlow Condensed';
+  transform: skewX(-8deg) rotate(-3deg);
+}
 #combo {
   color: var(--cyan);
   transform: skew(-8deg);
@@ -253,6 +265,10 @@ svg {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+#retry[hidden] {
+  display: none;
+}
+#retry,
 #rebuild,
 #resume {
   color: var(--ink);
@@ -354,6 +370,46 @@ kbd {
 }
 #beam {
   --accent: var(--cyan);
+}
+.sweepHints {
+  position: absolute;
+  inset: 0 0.9rem 1.7rem;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  color: var(--cyan);
+  filter: drop-shadow(0 0.15rem var(--ink));
+}
+.sweepHints svg {
+  width: 2rem;
+  height: 2rem;
+  stroke-width: 3;
+}
+.sweepHints svg:last-child {
+  transform: scaleX(-1);
+}
+@media (pointer: coarse), (max-width: 590px) {
+  .sweepHints {
+    display: flex;
+  }
+}
+@media (pointer: coarse) and (min-width: 591px) {
+  #beam img {
+    width: 4.3rem;
+    bottom: 1.8rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #beam {
+    padding-left: 0;
+    padding-bottom: 0.5rem;
+    align-items: end;
+    justify-content: center;
+  }
+  #beam .detail > div {
+    display: none;
+  }
 }
 .ability:before,
 .ability:after,

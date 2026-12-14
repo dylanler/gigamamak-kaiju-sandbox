@@ -1,4 +1,4 @@
-let ctx: AudioContext, mix: GainNode, effects: GainNode, noise: AudioBuffer
+let ctx: AudioContext, mix: GainNode, effects: GainNode, music: GainNode, noise: AudioBuffer
 export let muted = false
 let paused = false
 let playing = false
@@ -24,13 +24,10 @@ function load(track: Track) {
   return pending
 }
 
-function source(buffer: AudioBuffer, level: number) {
+function source(buffer: AudioBuffer, output: GainNode) {
   const node = ctx.createBufferSource()
-  const volume = ctx.createGain()
   node.buffer = buffer
-  volume.gain.value = level
-  node.connect(volume)
-  volume.connect(mix)
+  node.connect(output)
   return node
 }
 
@@ -38,7 +35,7 @@ async function startLoop() {
   const round = generation
   const buffer = await load('score')
   if (!buffer || round !== generation || score || muted) return
-  score = source(buffer, 0.27)
+  score = source(buffer, music)
   score.loop = true
   score.start()
 }
@@ -51,9 +48,10 @@ function speak(track: 'intro' | 'payoff') {
   speech = speech.then(async () => {
     const buffer = await pending
     if (!buffer || round !== generation || muted) return
-    const line = source(buffer, 1.35)
+    const line = source(buffer, mix)
     voice = line
     effects.gain.setTargetAtTime(0.47, ctx.currentTime, 0.025)
+    music.gain.setTargetAtTime(0.15, ctx.currentTime, 0.025)
     await new Promise<void>(resolve => {
       line.onended = () => resolve()
       line.start()
@@ -61,6 +59,7 @@ function speak(track: 'intro' | 'payoff') {
     if (voice === line) {
       voice = undefined
       effects.gain.setTargetAtTime(1, ctx.currentTime, 0.12)
+      music.gain.setTargetAtTime(0.27, ctx.currentTime, 0.18)
     }
   })
 }
@@ -69,6 +68,9 @@ function unlock() {
   if (!ctx) {
     ctx = new AudioContext()
     mix = ctx.createGain()
+    music = ctx.createGain()
+    music.gain.value = 0.27
+    music.connect(mix)
     effects = ctx.createGain()
     effects.connect(mix)
     const limit = ctx.createDynamicsCompressor()
@@ -105,6 +107,8 @@ function cancelLines() {
   speech = Promise.resolve()
   effects.gain.cancelScheduledValues(ctx.currentTime)
   effects.gain.value = 1
+  music.gain.cancelScheduledValues(ctx.currentTime)
+  music.gain.value = 0.27
 }
 
 export function restartAudio() {
